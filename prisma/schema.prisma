@@ -1,0 +1,124 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum AppointmentStatus {
+  PendingPayment
+  Confirmed
+  Expired
+  Cancelled
+  Attended
+  NoShow
+}
+
+enum AppointmentEventType {
+  appointment_created
+  appointment_cancelled
+  appointment_expired
+  payment_confirmed
+  late_payment_received
+  payment_on_cancelled
+  payment_verify_clicked
+  payment_verify_confirmed
+  appointment_attended
+  appointment_no_show
+  appointment_rescheduled
+}
+
+model Business {
+  id                  String                      @id @default(uuid()) @db.Uuid
+  name                String
+  timezone            String                      @default("America/Argentina/Buenos_Aires")
+  currency            String                      @default("ARS")
+  demoPaymentsEnabled Boolean                     @default(false)
+  createdAt           DateTime                    @default(now())
+  updatedAt           DateTime                    @updatedAt
+
+  appointments        Appointment[]
+  customers           Customer[]
+  appointmentEvents   AppointmentEvent[]
+  mercadoPagoAccount  BusinessMercadoPagoAccount?
+}
+
+model BusinessMercadoPagoAccount {
+  id             String   @id @default(uuid()) @db.Uuid
+  businessId     String   @db.Uuid @unique
+  mpUserId       String
+  accessToken    String
+  refreshToken   String?
+  tokenExpiresAt DateTime?
+  connectedAt    DateTime @default(now())
+  disconnectedAt DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+}
+
+model Customer {
+  id              String   @id @default(uuid()) @db.Uuid
+  businessId      String   @db.Uuid
+  name            String
+  phone           String
+  phoneNormalized String
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  business      Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  appointments  Appointment[]
+
+  @@unique([businessId, phoneNormalized])
+}
+
+model Appointment {
+  id                    String            @id @default(uuid()) @db.Uuid
+  businessId            String            @db.Uuid
+  customerId            String?           @db.Uuid
+  clientName            String?
+  serviceName           String?
+  professionalName      String?
+  startAt               DateTime
+  endAt                 DateTime
+  durationMinutes       Int
+  depositAmount         Int
+  paymentExpiresAt      DateTime
+  status                AppointmentStatus @default(PendingPayment)
+  mpPreferenceId        String?
+  mpPaymentId           String?           @unique
+  mpPaymentStatus       String?
+  latePaymentReceived   Boolean           @default(false)
+  paymentOnCancelled    Boolean           @default(false)
+  verificationCode      String            @unique
+  managementToken       String            @unique
+  paymentLink           String            @default("")
+  paymentMode           String            @default("none")
+  createdAt             DateTime          @default(now())
+  updatedAt             DateTime          @updatedAt
+
+  business   Business           @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  customer   Customer?          @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  events     AppointmentEvent[]
+
+  @@index([businessId, startAt])
+  @@index([businessId, status])
+}
+
+model AppointmentEvent {
+  id            String               @id @default(uuid()) @db.Uuid
+  businessId    String               @db.Uuid
+  appointmentId String               @db.Uuid
+  type          AppointmentEventType
+  data          Json?
+  createdAt     DateTime             @default(now())
+
+  business    Business     @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  appointment Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+
+  @@index([businessId, createdAt])
+  @@index([appointmentId, createdAt])
+}
